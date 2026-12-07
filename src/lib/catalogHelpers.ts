@@ -1,5 +1,5 @@
-import type { Product } from "@/context/ProductContext";
-import type { Brand } from "@/types/catalog";
+import type { Brand, Category } from "@/types/catalog";
+import { slugifyName } from "@/lib/catalogStore";
 
 export { brandOptionKey } from "@/lib/catalogStore";
 
@@ -31,18 +31,46 @@ export function slugToProductCategory(slug: string, fallbackName?: string): stri
 }
 
 export function productCategoryToSlug(category: string): string {
-  return CATEGORY_TO_SLUG[category as ProductCategory] || category.toLowerCase().replace(/\s+/g, "-");
+  return CATEGORY_TO_SLUG[category as ProductCategory] || slugifyName(category);
 }
 
 export function getBrandsForProductCategory(
   category: string,
-  brands: Brand[]
+  brands: Brand[],
+  categories?: Category[]
 ): Brand[] {
-  const normalizedSlug =
-    CATEGORY_TO_SLUG[category as ProductCategory] ||
-    SLUG_TO_CATEGORY[category.toLowerCase()] ? productCategoryToSlug(slugToProductCategory(category.toLowerCase())) : "deity-prints";
+  const raw = (category || "").trim();
+  const rawLower = raw.toLowerCase();
+  const rawSlug = slugifyName(raw);
+
+  const matchedCat = categories?.find(
+    (c) =>
+      c.id.toLowerCase() === rawLower ||
+      c.slug.toLowerCase() === rawLower ||
+      c.name.toLowerCase() === rawLower ||
+      (rawSlug && (c.slug.toLowerCase() === rawSlug || slugifyName(c.name) === rawSlug))
+  );
+
+  const candidateKeys = new Set<string>();
+  if (matchedCat) {
+    candidateKeys.add(matchedCat.slug.toLowerCase());
+    candidateKeys.add(matchedCat.id.toLowerCase());
+    candidateKeys.add(matchedCat.name.toLowerCase());
+  }
+  if (CATEGORY_TO_SLUG[raw as ProductCategory]) {
+    candidateKeys.add(CATEGORY_TO_SLUG[raw as ProductCategory]);
+  }
+  if (SLUG_TO_CATEGORY[rawLower]) {
+    candidateKeys.add(rawLower);
+  }
+  if (rawLower) candidateKeys.add(rawLower);
+  if (rawSlug) candidateKeys.add(rawSlug);
+
   return brands.filter(
-    (b) => (b.category_id === normalizedSlug || b.category_id === category.toLowerCase()) && b.is_active !== false
+    (b) =>
+      b.is_active !== false &&
+      (candidateKeys.has((b.category_id || "").toLowerCase()) ||
+        candidateKeys.has(slugifyName(b.category_id || "")))
   );
 }
 

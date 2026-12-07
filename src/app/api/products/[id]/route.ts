@@ -47,10 +47,14 @@ export async function PATCH(
     if (body.category !== undefined) {
       updatePayload.category = body.category;
     }
+    if (body.category_id !== undefined) {
+      updatePayload.category_id = body.category_id;
+    }
     if (body.images !== undefined) updatePayload.images = body.images;
     if (body.description !== undefined) updatePayload.description = String(body.description).trim();
-    if (body.stock !== undefined) updatePayload.stock = Number(body.stock);
+    if (body.stock !== undefined) updatePayload.stock = Math.max(0, Number(body.stock) || 0);
     if (body.colors !== undefined) updatePayload.colors = body.colors;
+    if (body.materials !== undefined) updatePayload.materials = body.materials;
     if (body.sizes !== undefined) updatePayload.sizes = body.sizes;
     if (body.frame_models !== undefined || body.frameModels !== undefined) {
       updatePayload.frame_models = body.frame_models || body.frameModels;
@@ -58,61 +62,87 @@ export async function PATCH(
     if (body.frame_model !== undefined || body.frameModel !== undefined) {
       updatePayload.frame_model = body.frame_model || body.frameModel;
     }
-    if (body.estimated_delivery_days !== undefined || body.estimatedDeliveryDays !== undefined) {
-      updatePayload.estimated_delivery_days = body.estimated_delivery_days || body.estimatedDeliveryDays;
-    }
-    if (body.delivery_fee !== undefined || body.deliveryFee !== undefined) {
-      updatePayload.delivery_fee = Number(body.delivery_fee ?? body.deliveryFee ?? 0);
-    }
-    if (body.is_ready_stock !== undefined || body.isReadyStock !== undefined) {
-      updatePayload.is_ready_stock = Boolean(body.is_ready_stock ?? body.isReadyStock);
-    }
-    if (body.delivery_min_days !== undefined || body.deliveryMinDays !== undefined) {
-      updatePayload.delivery_min_days = Number(body.delivery_min_days ?? body.deliveryMinDays);
-    }
-    if (body.delivery_max_days !== undefined || body.deliveryMaxDays !== undefined) {
-      updatePayload.delivery_max_days = Number(body.delivery_max_days ?? body.deliveryMaxDays);
-    }
     if (body.isNew !== undefined) updatePayload.is_new = Boolean(body.isNew);
     if (body.isTrending !== undefined) updatePayload.is_trending = Boolean(body.isTrending);
 
-    // If description is provided or tags need to be updated, also manage embedded tags in description
-    if (
+    // Embed delivery / ready stock metadata tags in description cleanly when updated or when description changes
+    const hasMetaChange =
       body.is_ready_stock !== undefined ||
       body.isReadyStock !== undefined ||
       body.delivery_min_days !== undefined ||
-      body.delivery_max_days !== undefined
-    ) {
-      const isRS = Boolean(body.is_ready_stock ?? body.isReadyStock);
-      const minD = body.delivery_min_days ?? body.deliveryMinDays;
-      const maxD = body.delivery_max_days ?? body.deliveryMaxDays;
+      body.deliveryMinDays !== undefined ||
+      body.delivery_max_days !== undefined ||
+      body.deliveryMaxDays !== undefined ||
+      body.estimated_delivery_days !== undefined ||
+      body.estimatedDeliveryDays !== undefined ||
+      body.delivery_fee !== undefined ||
+      body.deliveryFee !== undefined;
 
-      let desc = updatePayload.description || "";
-      // If description wasn't in updatePayload, fetch current product description
-      if (!desc) {
-        const { data: currData } = await supabaseQuery<any[]>("products", {
-          query: `id=eq.${encodeURIComponent(id)}&select=description`,
-          useServiceRole: true,
-        });
-        desc = currData?.[0]?.description || "";
+    if (hasMetaChange || body.description !== undefined) {
+      const { data: currData } = await supabaseQuery<any[]>("products", {
+        query: `id=eq.${encodeURIComponent(id)}&select=description`,
+        useServiceRole: true,
+      });
+      const prevDesc = currData?.[0]?.description || "";
+      const sourceForExistingTags = prevDesc;
+
+      const prevReadyMatch = sourceForExistingTags.match(/<!--ready_stock:(true|false)-->/);
+      const prevMinMatch = sourceForExistingTags.match(/<!--delivery_min_days:(\d+)-->/);
+      const prevMaxMatch = sourceForExistingTags.match(/<!--delivery_max_days:(\d+)-->/);
+      const prevDaysMatch = sourceForExistingTags.match(/<!--delivery_days:(.*?)-->/);
+      const prevFeeMatch = sourceForExistingTags.match(/<!--delivery_fee:(.*?)-->/);
+      const prevCatMatch = sourceForExistingTags.match(/<!--category:(.*?)-->/);
+
+      const rawBaseDesc = (updatePayload.description !== undefined ? updatePayload.description : prevDesc)
+        .replace(/<!--ready_stock:.*?-->\s*/g, "")
+        .replace(/<!--delivery_min_days:.*?-->\s*/g, "")
+        .replace(/<!--delivery_max_days:.*?-->\s*/g, "")
+        .replace(/<!--delivery_days:.*?-->\s*/g, "")
+        .replace(/<!--delivery_fee:.*?-->\s*/g, "")
+        .replace(/<!--category:.*?-->\s*/g, "")
+        .trim();
+
+      const isRS =
+        body.is_ready_stock !== undefined || body.isReadyStock !== undefined
+          ? Boolean(body.is_ready_stock ?? body.isReadyStock)
+          : prevReadyMatch?.[1] === "true";
+
+      const minD =
+        body.delivery_min_days !== undefined || body.deliveryMinDays !== undefined
+          ? body.delivery_min_days ?? body.deliveryMinDays
+          : prevMinMatch?.[1];
+
+      const maxD =
+        body.delivery_max_days !== undefined || body.deliveryMaxDays !== undefined
+          ? body.delivery_max_days ?? body.deliveryMaxDays
+          : prevMaxMatch?.[1];
+
+      const estDays =
+        body.estimated_delivery_days || body.estimatedDeliveryDays || prevDaysMatch?.[1];
+
+      const delFee =
+        body.delivery_fee !== undefined || body.deliveryFee !== undefined
+          ? Number(body.delivery_fee ?? body.deliveryFee ?? 0)
+          : prevFeeMatch?.[1];
+
+      let tags = "";
+      if (prevCatMatch?.[1] && body.category === undefined) {
+        tags += `<!--category:${prevCatMatch[1]}-->\n`;
       }
+      tags += `<!--ready_stock:${isRS ? "true" : "false"}-->\n`;
+      if (estDays) tags += `<!--delivery_days:${estDays}-->\n`;
+      if (delFee !== undefined && delFee !== "") tags += `<!--delivery_fee:${delFee}-->\n`;
+      if (minD !== undefined && minD !== null && minD !== "") tags += `<!--delivery_min_days:${minD}-->\n`;
+      if (maxD !== undefined && maxD !== null && maxD !== "") tags += `<!--delivery_max_days:${maxD}-->\n`;
 
-      // Clean existing tags
-      desc = desc.replace(/<!--ready_stock:.*?-->\s*/g, "");
-      desc = desc.replace(/<!--delivery_min_days:.*?-->\s*/g, "");
-      desc = desc.replace(/<!--delivery_max_days:.*?-->\s*/g, "");
-
-      let tags = `<!--ready_stock:${isRS ? "true" : "false"}-->\n`;
-      if (minD !== undefined) tags += `<!--delivery_min_days:${minD}-->\n`;
-      if (maxD !== undefined) tags += `<!--delivery_max_days:${maxD}-->\n`;
-
-      updatePayload.description = `${tags}${desc.trim()}`;
+      updatePayload.description = `${tags}${rawBaseDesc}`;
     }
 
+    let activePayload = { ...updatePayload };
     let { data, error } = await supabaseQuery<any[]>("products", {
       method: "PATCH",
       query: `id=eq.${encodeURIComponent(id)}`,
-      body: updatePayload,
+      body: activePayload,
       useServiceRole: true,
     });
 
@@ -121,42 +151,24 @@ export async function PATCH(
       typeof error === "string" &&
       (error.includes("frame_models") ||
         error.includes("frame_model") ||
-        error.includes("estimated_delivery_days") ||
-        error.includes("delivery_fee") ||
-        error.includes("is_ready_stock") ||
-        error.includes("delivery_min_days") ||
-        error.includes("delivery_max_days"))
+        error.includes("materials") ||
+        error.includes("category_id"))
     ) {
-      console.warn("Columns not yet added in Supabase. Falling back to embedded description tag...");
-      const fallbackPayload = { ...updatePayload };
+      console.warn("Some extended columns missing in Supabase. Retrying patch with core columns...");
+      const fallbackPayload = { ...activePayload };
       const models = fallbackPayload.frame_models;
-      const estDays = fallbackPayload.estimated_delivery_days;
-      const delFee = fallbackPayload.delivery_fee;
       delete fallbackPayload.frame_models;
       delete fallbackPayload.frame_model;
-      delete fallbackPayload.estimated_delivery_days;
-      delete fallbackPayload.delivery_fee;
-      delete fallbackPayload.is_ready_stock;
-      delete fallbackPayload.delivery_min_days;
-      delete fallbackPayload.delivery_max_days;
-
-      let tags = "";
+      delete fallbackPayload.materials;
+      delete fallbackPayload.category_id;
       if (models) {
-        tags += `<!--frame_models:${JSON.stringify(models)}-->\n`;
+        fallbackPayload.description = `<!--frame_models:${JSON.stringify(models)}-->\n${fallbackPayload.description || ""}`;
       }
-      if (estDays) {
-        tags += `<!--delivery_days:${estDays}-->\n`;
-      }
-      if (delFee !== undefined) {
-        tags += `<!--delivery_fee:${delFee}-->\n`;
-      }
-      if (tags) {
-        fallbackPayload.description = `${tags}${fallbackPayload.description || ""}`;
-      }
+      activePayload = fallbackPayload;
       const retryRes = await supabaseQuery<any[]>("products", {
         method: "PATCH",
         query: `id=eq.${encodeURIComponent(id)}`,
-        body: fallbackPayload,
+        body: activePayload,
         useServiceRole: true,
       });
       data = retryRes.data;
@@ -166,9 +178,9 @@ export async function PATCH(
     if (error && typeof error === "string" && error.includes("products_category_check")) {
       console.warn("Retrying patch with fallback category and embedded category tag due to check constraint...");
       const retryPayload = {
-        ...updatePayload,
+        ...activePayload,
         category: "Deity Paintings",
-        description: `<!--category:${updatePayload.category}-->\n${updatePayload.description || ""}`,
+        description: `<!--category:${activePayload.category || "Deity Paintings"}-->\n${activePayload.description || ""}`,
       };
       const retryRes = await supabaseQuery<any[]>("products", {
         method: "PATCH",
@@ -184,7 +196,7 @@ export async function PATCH(
       return NextResponse.json({ error }, { status: 500 });
     }
 
-    return NextResponse.json({ success: true, product: data?.[0] || updatePayload });
+    return NextResponse.json({ success: true, product: data?.[0] || activePayload });
   } catch (err: any) {
     return NextResponse.json(
       { error: err?.message || "Failed to update product" },

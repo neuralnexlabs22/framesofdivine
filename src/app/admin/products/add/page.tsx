@@ -41,12 +41,13 @@ function convertGoogleDriveUrl(url: string): string {
 
 export default function AddProductPage() {
   const router = useRouter();
-  const { categories, brands, loading: catalogLoading } = useCatalog();
+  const { categories, brands, loading: catalogLoading, refresh: refreshCatalog } = useCatalog();
   const { addProduct } = useProducts();
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [message, setMessage] = useState({ text: "", type: "" as "success" | "error" });
+  const [message, setMessage] = useState({ text: "", type: "" as "success" | "error" | "" });
   const [uploadingImages, setUploadingImages] = useState<boolean[]>([]);
+  const [customDeityName, setCustomDeityName] = useState("");
 
   // Form state
   const [formData, setFormData] = useState({
@@ -106,6 +107,10 @@ export default function AddProductPage() {
   const [imagePreviews, setImagePreviews] = useState<string[]>(["", "", "", "", ""]);
 
   useEffect(() => {
+    void refreshCatalog();
+  }, [refreshCatalog]);
+
+  useEffect(() => {
     if (!catalogLoading) setLoading(false);
   }, [catalogLoading]);
 
@@ -118,13 +123,25 @@ export default function AddProductPage() {
       };
       if (name === "categoryId") {
         next.brandId = "";
+        setCustomDeityName("");
       }
       return next;
     });
   };
 
-  const brandsForCategory = formData.categoryId
-    ? brands.filter((b) => b.category_id === formData.categoryId)
+  const selectedCategoryObj = categories.find(
+    (c) => c.id === formData.categoryId || c.slug === formData.categoryId
+  );
+
+  const brandsForCategory = selectedCategoryObj
+    ? brands.filter((b) => {
+        const bCat = (b.category_id || "").toLowerCase();
+        return (
+          bCat === selectedCategoryObj.slug.toLowerCase() ||
+          bCat === selectedCategoryObj.id.toLowerCase() ||
+          bCat === selectedCategoryObj.name.toLowerCase()
+        );
+      })
     : brands;
 
   const handleImageUrlChange = (index: number, url: string) => {
@@ -225,29 +242,46 @@ export default function AddProductPage() {
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    
-    if (!formData.categoryId || !formData.brandId || !formData.name) {
-      setMessage({ text: "Please fill in all required fields", type: "error" });
+    setMessage({ text: "", type: "" });
+
+    const isCustomBrandSelected = formData.brandId === "__custom__";
+    const resolvedBrandName = isCustomBrandSelected
+      ? customDeityName.trim()
+      : brands.find((b) => b.id === formData.brandId)?.name || "";
+
+    if (!formData.categoryId || !formData.name.trim() || !resolvedBrandName) {
+      setMessage({ text: "Please fill in all required fields (Title, Category, and Deity / Theme)", type: "error" });
       return;
     }
 
-    const selectedCategory = categories.find((c) => c.id === formData.categoryId);
-    const selectedBrand = brands.find((b) => b.id === formData.brandId);
-    if (!selectedCategory || !selectedBrand) {
-      setMessage({ text: "Please select a valid category and brand", type: "error" });
+    const selectedCategory = categories.find(
+      (c) => c.id === formData.categoryId || c.slug === formData.categoryId
+    );
+    if (!selectedCategory) {
+      setMessage({ text: "Please select a valid category", type: "error" });
+      return;
+    }
+
+    const parsedPrice = normalizePriceValue(formData.price);
+    if (!formData.price.trim() || parsedPrice <= 0) {
+      setMessage({ text: "Please enter a valid selling price greater than 0", type: "error" });
       return;
     }
 
     setSaving(true);
     try {
       const validImages = imageUrls.filter((url) => url.trim() !== "");
-      const price = normalizePriceValue(formData.price);
+      const parsedStock =
+        formData.stockQuantity.trim() !== ""
+          ? Math.max(0, parseInt(formData.stockQuantity, 10) || 0)
+          : 10;
 
       await addProduct({
         name: formData.name.trim(),
-        brand: selectedBrand.name,
-        price,
+        brand: resolvedBrandName,
+        price: parsedPrice,
         category: (selectedCategory.name || slugToProductCategory(selectedCategory.slug)) as any,
+        category_id: selectedCategory.slug,
         images:
           validImages.length > 0
             ? validImages
@@ -255,7 +289,7 @@ export default function AddProductPage() {
         description:
           formData.fullDescription.trim() ||
           formData.shortDescription.trim() ||
-          `${formData.name} — ${selectedBrand.name}`,
+          `${formData.name.trim()} — ${resolvedBrandName}`,
         sizes:
           sizesList.length > 0
             ? sizesList
@@ -264,20 +298,24 @@ export default function AddProductPage() {
           materialsList.length > 0
             ? materialsList
             : ["Teak Wood Frame", "Matte Gold Frame"],
+        materials:
+          materialsList.length > 0
+            ? materialsList
+            : ["22 Carat Exclusive", "Teak Wood Frame"],
         frame_models: frameModelsList,
         frame_model: frameModelsList[0]?.label || "Classic Teak Wood Frame",
         estimated_delivery_days: formData.estimatedDeliveryDays.trim() || "5-7 business days",
         estimatedDeliveryDays: formData.estimatedDeliveryDays.trim() || "5-7 business days",
         delivery_fee: Number(formData.deliveryFee.replace(/[^\d.]/g, "")) || 0,
         deliveryFee: Number(formData.deliveryFee.replace(/[^\d.]/g, "")) || 0,
-        stock: parseInt(formData.stockQuantity) || 0,
+        stock: parsedStock,
         is_ready_stock: formData.isReadyStock,
         isReadyStock: formData.isReadyStock,
         delivery_min_days: formData.deliveryMinDays ? Number(formData.deliveryMinDays) : undefined,
         delivery_max_days: formData.deliveryMaxDays ? Number(formData.deliveryMaxDays) : undefined,
         isNew: formData.featured,
         isTrending: formData.isTrending,
-      });
+      } as any);
 
       setMessage({ text: "✓ Product added successfully!", type: "success" });
       setTimeout(() => router.push("/admin/products"), 1500);
@@ -405,12 +443,32 @@ export default function AddProductPage() {
                     {brand.name}
                   </AdminSelectOption>
                 ))}
+                <AdminSelectOption optionKey="brand-custom" value="__custom__">
+                  + Custom Deity / Theme Name
+                </AdminSelectOption>
               </AdminSelect>
-              {!formData.categoryId && (
+              {formData.brandId === "__custom__" && (
+                <input
+                  type="text"
+                  value={customDeityName}
+                  onChange={(e) => setCustomDeityName(e.target.value)}
+                  required
+                  placeholder="Enter custom deity or theme name"
+                  className="w-full mt-2 bg-black border border-white/10 rounded-lg px-4 py-2.5 text-white placeholder-zinc-600 focus:border-[#c9a227] focus:outline-none text-sm transition-colors"
+                />
+              )}
+              {!formData.categoryId ? (
                 <p className="text-xs font-semibold text-[#c9a227] mt-1">
                   Select a category first (Deity Prints, Temple Prints, etc.)
                 </p>
-              )}
+              ) : brandsForCategory.length === 0 ? (
+                <p className="text-xs text-zinc-400 mt-1">
+                  No saved deities under this category yet. Choose <span className="text-[#c9a227] font-semibold">+ Custom Deity / Theme Name</span> or{" "}
+                  <Link href="/admin/brands/new" className="text-[#c9a227] underline">
+                    add one in Deities &amp; Themes
+                  </Link>.
+                </p>
+              ) : null}
             </div>
           </div>
 

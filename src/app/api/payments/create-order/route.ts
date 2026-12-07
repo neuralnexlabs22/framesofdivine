@@ -84,6 +84,7 @@ export async function POST(req: NextRequest) {
       customer_name: String(customer_name).trim(),
       customer_phone: String(customer_phone).trim(),
       customer_email: customer_email ? String(customer_email).trim() : null,
+      items: pricing.verifiedItems,
       shipping_address: JSON.stringify({
         customer_name: String(customer_name).trim(),
         customer_phone: String(customer_phone).trim(),

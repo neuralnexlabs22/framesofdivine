@@ -165,7 +165,8 @@ export default function EditProductPage({
 
     const available = getBrandsForProductCategory(
       product.category,
-      catalogBrands
+      catalogBrands,
+      catalogCategories
     );
     const isPredefined = available.some((b) => b.name === product.brand);
     if (!isPredefined && product.brand) {
@@ -223,7 +224,8 @@ export default function EditProductPage({
 
   const brandsForCategory = getBrandsForProductCategory(
     category,
-    catalogBrands
+    catalogBrands,
+    catalogCategories
   );
 
   const addImageField = () => {

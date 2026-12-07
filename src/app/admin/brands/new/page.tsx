@@ -36,7 +36,7 @@ export default function AddBrandPage() {
   useEffect(() => {
     if (!catalogLoading) {
       if (categories.length > 0 && !formData.categoryId) {
-        setFormData((prev) => ({ ...prev, categoryId: categories[0].id }));
+        setFormData((prev) => ({ ...prev, categoryId: categories[0].slug }));
       }
       setLoading(false);
     }
@@ -104,11 +104,13 @@ export default function AddBrandPage() {
 
     setSaving(true);
     try {
-      const category = categories.find((c) => c.id === formData.categoryId);
+      const category = categories.find(
+        (c) => c.slug === formData.categoryId || c.id === formData.categoryId
+      );
       if (!category) throw new Error("Invalid category");
 
       await addBrand({
-        category_id: formData.categoryId,
+        category_id: category.slug,
         name: formData.name.trim(),
         slug: generateSlug(formData.name),
         description: formData.description.trim(),
@@ -208,7 +210,7 @@ export default function AddBrandPage() {
               placeholder={`Select Category (${categories.length} available)`}
             >
               {categories.map((cat) => (
-                <AdminSelectOption key={`cat-${cat.id}`} optionKey={`cat-${cat.id}`} value={cat.id}>
+                <AdminSelectOption key={`cat-${cat.id}`} optionKey={`cat-${cat.id}`} value={cat.slug}>
                   {cat.name}
                 </AdminSelectOption>
               ))}

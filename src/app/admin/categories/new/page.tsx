@@ -3,7 +3,6 @@
 import { useState, FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { uploadAdminImage } from "@/lib/imageUpload";
-import { addCategory } from "@/lib/catalogStore";
 import { useCatalog } from "@/context/CatalogContext";
 import AdminSelect, { AdminSelectOption } from "@/components/AdminSelect";
 import { ArrowLeft, Upload, Loader, AlertCircle, CheckCircle } from "lucide-react";
@@ -11,7 +10,7 @@ import Link from "next/link";
 
 export default function AddCategoryPage() {
   const router = useRouter();
-  const { refresh } = useCatalog();
+  const { addCategory, refresh } = useCatalog();
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState({ text: "", type: "" as "success" | "error" | "" });
 

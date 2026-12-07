@@ -144,20 +144,17 @@ export async function addProduct(product: Omit<Product, "id">): Promise<Product>
 
   // Persist directly to Supabase database via server API
   if (typeof window !== "undefined") {
-    try {
-      const res = await fetch("/api/products", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(created),
-      });
-      if (res.ok) {
-        const json = await res.json();
-        if (json.product) {
-          created = json.product;
-        }
-      }
-    } catch (e) {
-      console.warn("Failed to persist product to Supabase:", e);
+    const res = await fetch("/api/products", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(created),
+    });
+    const json = await res.json().catch(() => null);
+    if (!res.ok) {
+      throw new Error(json?.error || `Failed to save product to database (HTTP ${res.status})`);
+    }
+    if (json?.product) {
+      created = json.product;
     }
   }
 
@@ -175,14 +172,14 @@ export async function updateProduct(id: string, updates: Partial<Product>): Prom
   }
 
   if (typeof window !== "undefined") {
-    try {
-      await fetch(`/api/products/${encodeURIComponent(id)}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(updates),
-      });
-    } catch (e) {
-      console.warn("Failed to patch product in Supabase:", e);
+    const res = await fetch(`/api/products/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(updates),
+    });
+    if (!res.ok) {
+      const json = await res.json().catch(() => null);
+      throw new Error(json?.error || `Failed to update product in database (HTTP ${res.status})`);
     }
   }
 
@@ -194,12 +191,12 @@ export async function updateProduct(id: string, updates: Partial<Product>): Prom
 
 export async function deleteProduct(id: string): Promise<void> {
   if (typeof window !== "undefined") {
-    try {
-      await fetch(`/api/products/${encodeURIComponent(id)}`, {
-        method: "DELETE",
-      });
-    } catch (e) {
-      console.warn("Failed to delete product from Supabase:", e);
+    const res = await fetch(`/api/products/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    });
+    if (!res.ok) {
+      const json = await res.json().catch(() => null);
+      throw new Error(json?.error || `Failed to delete product from database (HTTP ${res.status})`);
     }
   }
   saveProducts(getProductsSync().filter((product) => product.id !== id));

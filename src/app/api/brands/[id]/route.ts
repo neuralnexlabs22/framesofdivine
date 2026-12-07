@@ -12,6 +12,7 @@ export async function PATCH(
     const updatePayload: any = {};
     if (body.name !== undefined) updatePayload.name = String(body.name).trim();
     if (body.slug !== undefined) updatePayload.slug = String(body.slug).trim();
+    if (body.category_id !== undefined) updatePayload.category_id = body.category_id ? String(body.category_id).trim() : null;
     if (body.category_name !== undefined) updatePayload.category_name = String(body.category_name).trim();
     if (body.description !== undefined) updatePayload.description = String(body.description).trim();
     if (body.logo_url !== undefined) updatePayload.logo_url = body.logo_url;
@@ -54,4 +55,3 @@ export async function DELETE(
     return NextResponse.json({ error: err?.message || "Failed to delete brand" }, { status: 500 });
   }
 }
-

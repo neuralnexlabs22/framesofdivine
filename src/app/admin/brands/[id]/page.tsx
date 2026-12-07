@@ -54,10 +54,13 @@ export default function EditBrandPage() {
     if (catalogLoading) return;
     const b = brands.find((x) => x.id === brandId);
     if (b) {
+      const matchedCat = categories.find(
+        (c) => c.slug === b.category_id || c.id === b.category_id
+      );
       setBrand(b);
       setFormData({
         name: b.name,
-        categoryId: b.category_id,
+        categoryId: matchedCat?.slug || b.category_id,
         description: b.description || "",
         website: b.website || "",
         displayOrder: b.display_order?.toString() || "0",
@@ -236,7 +239,7 @@ export default function EditBrandPage() {
                 placeholder="Select Category"
               >
                 {categories.map((cat) => (
-                  <AdminSelectOption key={`cat-${cat.id}`} optionKey={`cat-${cat.id}`} value={cat.id}>
+                  <AdminSelectOption key={`cat-${cat.id}`} optionKey={`cat-${cat.id}`} value={cat.slug}>
                     {cat.name}
                   </AdminSelectOption>
                 ))}

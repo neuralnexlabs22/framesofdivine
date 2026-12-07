@@ -87,29 +87,35 @@ export async function POST(req: NextRequest) {
       const order = orderData?.[0];
 
       if (eventType === "payment.captured" || eventType === "order.paid") {
-        // Record payment in payment_records if paymentEntity exists
+        // Record payment in payment_records if paymentEntity exists (idempotent)
         if (rzpPaymentId && paymentEntity) {
-          await supabaseQuery("payment_records", {
-            method: "POST",
-            body: {
-              internal_order_id: order?.id || rzpOrderId,
-              razorpay_order_id: rzpOrderId,
-              razorpay_payment_id: rzpPaymentId,
-              amount: Number(paymentEntity.amount) / 100,
-              currency: paymentEntity.currency || "INR",
-              status: "captured",
-              payment_method: paymentEntity.method || "online",
-              captured_at: new Date(paymentEntity.created_at * 1000).toISOString(),
-              raw_response: {
-                id: paymentEntity.id,
-                method: paymentEntity.method,
-                bank: paymentEntity.bank,
-                wallet: paymentEntity.wallet,
-                vpa: paymentEntity.vpa,
-              },
-            },
+          const { data: existingRec } = await supabaseQuery<any[]>("payment_records", {
+            query: `razorpay_payment_id=eq.${encodeURIComponent(rzpPaymentId)}&select=id&limit=1`,
             useServiceRole: true,
           });
+          if (!existingRec || existingRec.length === 0) {
+            await supabaseQuery("payment_records", {
+              method: "POST",
+              body: {
+                internal_order_id: order?.id || rzpOrderId,
+                razorpay_order_id: rzpOrderId,
+                razorpay_payment_id: rzpPaymentId,
+                amount: Number(paymentEntity.amount) / 100,
+                currency: paymentEntity.currency || "INR",
+                status: "captured",
+                payment_method: paymentEntity.method || "online",
+                captured_at: new Date(paymentEntity.created_at * 1000).toISOString(),
+                raw_response: {
+                  id: paymentEntity.id,
+                  method: paymentEntity.method,
+                  bank: paymentEntity.bank,
+                  wallet: paymentEntity.wallet,
+                  vpa: paymentEntity.vpa,
+                },
+              },
+              useServiceRole: true,
+            });
+          }
         }
 
         // Update order status: NEVER downgrade if already confirmed/delivered

@@ -265,7 +265,7 @@ export default function CartDrawer() {
                 items: [...items],
                 subtotal,
                 discountAmount,
-                finalTotal,
+                finalTotal: orderData.amount ? Math.round(Number(orderData.amount) / 100) : finalTotal,
                 customerName: customerName.trim(),
                 customerPhone: customerPhone.trim(),
                 customerAddress: customerAddress.trim(),

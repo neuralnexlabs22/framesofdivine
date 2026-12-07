@@ -84,11 +84,12 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // Check usage limits
+    // Check usage limits (supports both usage_limit and max_uses)
+    const usageLimit = coupon.usage_limit ?? coupon.max_uses;
     if (
-      coupon.max_uses !== null &&
-      coupon.max_uses !== undefined &&
-      coupon.used_count >= coupon.max_uses
+      usageLimit !== null &&
+      usageLimit !== undefined &&
+      (coupon.used_count || 0) >= usageLimit
     ) {
       return NextResponse.json({
         valid: false,
@@ -114,10 +115,13 @@ export async function POST(request: NextRequest) {
     let eligibleAmount = authoritativeSubtotal;
     let discountAmount = 0;
 
-    if (coupon.applies_to === "product" && coupon.product_id) {
+    const couponScope = coupon.scope || coupon.applies_to || "order";
+    const targetProductId = coupon.target_product_id || coupon.product_id;
+
+    if (couponScope === "product" && targetProductId) {
       // Find matching product in cart
       const matchingItem = items.find(
-        (item) => item.id === coupon.product_id || item.slug === coupon.product_id
+        (item) => item.id === targetProductId || item.slug === targetProductId
       );
 
       if (!matchingItem) {
@@ -158,7 +162,7 @@ export async function POST(request: NextRequest) {
         name: coupon.name,
         discount_amount: discountAmount,
         discount_percentage: coupon.discount_percentage,
-        applies_to: coupon.applies_to,
+        applies_to: couponScope,
         eligible_amount: eligibleAmount,
         subtotal: authoritativeSubtotal,
         final_amount: finalAmount,

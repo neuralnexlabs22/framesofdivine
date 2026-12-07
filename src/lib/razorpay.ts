@@ -42,6 +42,43 @@ export interface CheckoutItemInput {
   size?: string;
   frame?: string;
   frameModel?: string;
+  customizations?: Record<string, string>;
+}
+
+const STANDARD_VARIANT_DELTAS: Record<string, number> = {
+  "13 × 15 inches": 0,
+  "15 × 18 inches": 500,
+  "17 × 21 inches": 1200,
+  "20 × 24 inches": 2200,
+  "22 × 28 inches": 3400,
+  "22 carat exclusive": 0,
+  "24 carat exclusive": 2000,
+  "teak wood frame": 0,
+  "antique gold carved frame": 1500,
+  "classic teak wood frame": 0,
+  "chettinad mani frame": 0,
+  "traditional rosewood finish": 400,
+};
+
+function findOptionDelta(list: any[] | undefined, selectedLabel: string | undefined): number | null {
+  if (!selectedLabel || !Array.isArray(list)) return null;
+  const target = selectedLabel.trim().toLowerCase();
+  for (const entry of list) {
+    if (!entry) continue;
+    if (typeof entry === "object" && entry.label) {
+      if (String(entry.label).trim().toLowerCase() === target) {
+        return Number(entry.priceDelta) || 0;
+      }
+    } else if (typeof entry === "string") {
+      const str = entry.trim();
+      const deltaMatch = str.match(/\(\s*\+\s*(?:₹|Rs\.?)?\s*(\d+)\s*\)/i);
+      const cleanLabel = str.replace(/\(\s*\+\s*(?:₹|Rs\.?)?\s*\d+\s*\)/i, "").trim().toLowerCase();
+      if (cleanLabel === target || str.toLowerCase() === target) {
+        return deltaMatch ? Number(deltaMatch[1]) || 0 : 0;
+      }
+    }
+  }
+  return null;
 }
 
 export interface AuthoritativePricingResult {
@@ -61,6 +98,8 @@ export interface AuthoritativePricingResult {
     totalPrice: number;
     size?: string;
     frame?: string;
+    frameModel?: string;
+    customizations?: Record<string, string>;
   }>;
   coupon?: {
     id: string;
@@ -90,6 +129,18 @@ export async function calculateAuthoritativeTotal(
     };
   }
 
+  // Load dynamic customization fields once for option price validation
+  let dynamicCustomFields: any[] = [];
+  try {
+    const { data: settingsRows } = await supabaseQuery<any[]>("site_settings", {
+      query: "key=eq.product_customizations&select=value&limit=1",
+      useServiceRole: true,
+    });
+    if (Array.isArray(settingsRows?.[0]?.value?.fields)) {
+      dynamicCustomFields = settingsRows[0].value.fields;
+    }
+  } catch {}
+
   let subtotal = 0;
   const verifiedItems = [];
 
@@ -104,37 +155,41 @@ export async function calculateAuthoritativeTotal(
       (p) => p.id === item.id || p.slug === item.slug || p.slug === item.id
     );
 
-    let unitPrice = 0;
+    let basePrice = 0;
     let productName = item.name || "Devotional Art";
+    let dbRow: any = null;
 
     if (standardProd) {
-      unitPrice = standardProd.price;
+      basePrice = standardProd.price;
       productName = standardProd.name;
     } else if (devotionalProd) {
-      unitPrice = devotionalProd.price;
+      basePrice = devotionalProd.price;
       productName = devotionalProd.name;
     } else {
       // Look up in Supabase database products table (for items added via Admin panel)
       try {
+        const lookupKey = encodeURIComponent(item.id || item.slug || "");
+        const slugKey = encodeURIComponent(item.slug || item.id || "");
         const { data: dbProducts } = await supabaseQuery<any[]>("products", {
-          query: `id=eq.${encodeURIComponent(item.id)}&limit=1`,
+          query: `or=(id.eq.${lookupKey},slug.eq.${slugKey},id.eq.prod-${slugKey})&limit=1`,
           useServiceRole: true,
         });
         if (dbProducts && dbProducts.length > 0 && Number(dbProducts[0].price) > 0) {
-          unitPrice = Number(dbProducts[0].price);
-          productName = dbProducts[0].name || productName;
+          dbRow = dbProducts[0];
+          basePrice = Number(dbRow.price);
+          productName = dbRow.name || productName;
         }
       } catch (err) {
         console.warn("Could not query product in Supabase:", err);
       }
     }
 
-    if (!unitPrice && typeof item.price === "number" && item.price > 0) {
+    if (!basePrice && typeof item.price === "number" && item.price > 0) {
       // Fallback for custom configured items, minimum floor of ₹1 (100 paise)
-      unitPrice = Math.max(1, Math.round(item.price));
+      basePrice = Math.max(1, Math.round(item.price));
     }
 
-    if (!unitPrice) {
+    if (!basePrice) {
       return {
         valid: false,
         error: `Product '${item.id || item.name}' is invalid or no longer available.`,
@@ -147,6 +202,58 @@ export async function calculateAuthoritativeTotal(
       };
     }
 
+    // Compute authoritative option delta from DB variants, dynamic customizations, or standard variants
+    let optionDelta = 0;
+    const customEntries = item.customizations ? Object.entries(item.customizations) : [];
+    if (customEntries.length > 0 && dynamicCustomFields.length > 0) {
+      for (const [fieldLabel, optionLabel] of customEntries) {
+        const field = dynamicCustomFields.find(
+          (f: any) => String(f.label || "").trim().toLowerCase() === fieldLabel.trim().toLowerCase()
+        );
+        const opt = field?.options?.find(
+          (o: any) => String(o.label || "").trim().toLowerCase() === String(optionLabel || "").trim().toLowerCase()
+        );
+        if (opt && Number(opt.priceDelta) > 0) {
+          optionDelta += Number(opt.priceDelta);
+        }
+      }
+    } else if (basePrice > 0) {
+      const sizeSrc = dbRow?.sizes || devotionalProd?.sizes;
+      const matSrc = dbRow?.materials || dbRow?.colors || devotionalProd?.materials || devotionalProd?.colors;
+      let modelSrc = dbRow?.frame_models || devotionalProd?.frame_models;
+      if (!modelSrc && typeof dbRow?.description === "string" && dbRow.description.includes("<!--frame_models:")) {
+        const m = dbRow.description.match(/<!--frame_models:(.*?)-->/);
+        if (m) {
+          try {
+            modelSrc = JSON.parse(m[1]);
+          } catch {}
+        }
+      }
+
+      const sizeD = findOptionDelta(sizeSrc, item.size);
+      if (sizeD !== null) optionDelta += sizeD;
+      else if (item.size && STANDARD_VARIANT_DELTAS[item.size.trim().toLowerCase()] !== undefined) {
+        optionDelta += STANDARD_VARIANT_DELTAS[item.size.trim().toLowerCase()];
+      }
+
+      const frameD = findOptionDelta(matSrc, item.frame);
+      if (frameD !== null) optionDelta += frameD;
+      else if (item.frame && STANDARD_VARIANT_DELTAS[item.frame.trim().toLowerCase()] !== undefined) {
+        optionDelta += STANDARD_VARIANT_DELTAS[item.frame.trim().toLowerCase()];
+      }
+
+      const modelD = findOptionDelta(modelSrc, item.frameModel);
+      if (modelD !== null) optionDelta += modelD;
+      else if (item.frameModel && STANDARD_VARIANT_DELTAS[item.frameModel.trim().toLowerCase()] !== undefined) {
+        if (item.frameModel.trim().toLowerCase() === "antique gold carved frame") {
+          optionDelta += 500;
+        } else {
+          optionDelta += STANDARD_VARIANT_DELTAS[item.frameModel.trim().toLowerCase()];
+        }
+      }
+    }
+
+    const unitPrice = Math.max(1, basePrice + optionDelta);
     const itemTotal = unitPrice * qty;
     subtotal += itemTotal;
 
@@ -160,6 +267,7 @@ export async function calculateAuthoritativeTotal(
       size: item.size,
       frame: item.frame,
       frameModel: item.frameModel,
+      customizations: item.customizations,
     });
   }
 
@@ -178,25 +286,51 @@ export async function calculateAuthoritativeTotal(
       if (data && data.length > 0) {
         const cp = data[0];
         const now = new Date();
+        let expiryValid = true;
+        if (cp.expiry_date) {
+          const exp = new Date(cp.expiry_date);
+          exp.setHours(23, 59, 59, 999);
+          expiryValid = now <= exp;
+        }
         const isDateValid =
-          (!cp.start_date || new Date(cp.start_date) <= now) &&
-          (!cp.expiry_date || new Date(cp.expiry_date) >= now);
+          (!cp.start_date || new Date(cp.start_date) <= now) && expiryValid;
+        const limit = cp.usage_limit ?? cp.max_uses;
         const isLimitValid =
-          cp.max_uses === null || cp.max_uses === undefined || (cp.used_count || 0) < cp.max_uses;
+          limit === null || limit === undefined || (cp.used_count || 0) < limit;
 
         if (cp.is_active && isDateValid && isLimitValid) {
           const minSpend = Number(cp.min_purchase_amount) || 0;
           if (subtotal >= minSpend) {
-            if (cp.discount_percentage > 0) {
-              discountAmount = Math.round(subtotal * (Number(cp.discount_percentage) / 100));
-            } else {
-              discountAmount = Math.min(Number(cp.discount_amount) || 0, subtotal);
+            const isProductScoped =
+              (cp.scope === "product" || cp.applies_to === "product") &&
+              (cp.target_product_id || cp.product_id);
+            const targetProdId = cp.target_product_id || cp.product_id;
+
+            let eligibleAmount = subtotal;
+            let matched = true;
+            if (isProductScoped) {
+              const matchingItem = verifiedItems.find(
+                (vi) => vi.id === targetProdId || vi.slug === targetProdId
+              );
+              if (!matchingItem) {
+                matched = false;
+              } else {
+                eligibleAmount = matchingItem.totalPrice;
+              }
             }
-            verifiedCoupon = {
-              id: cp.id,
-              code: cp.code,
-              discountAmount,
-            };
+
+            if (matched) {
+              if (cp.discount_percentage > 0) {
+                discountAmount = Math.round(eligibleAmount * (Number(cp.discount_percentage) / 100));
+              } else {
+                discountAmount = Math.min(Number(cp.discount_amount) || 0, eligibleAmount);
+              }
+              verifiedCoupon = {
+                id: cp.id,
+                code: cp.code,
+                discountAmount,
+              };
+            }
           }
         }
       }

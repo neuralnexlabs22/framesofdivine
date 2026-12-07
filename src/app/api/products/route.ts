@@ -3,13 +3,13 @@ import { supabaseQuery } from "@/lib/supabaseDb";
 import { products as defaultProducts } from "@/data/products";
 
 function mapDbToProduct(row: any) {
-  let cat = row.category_id || row.category || "Deity Paintings";
+  let cat = row.category || "Deity Paintings";
   let desc = row.description || "";
   if (desc) {
     const match = desc.match(/<!--category:(.*?)-->/);
     if (match) {
       cat = match[1];
-      desc = desc.replace(/<!--category:.*?-->\s*/, "");
+      desc = desc.replace(/<!--category:.*?-->\s*/g, "");
     }
   }
 
@@ -22,36 +22,35 @@ function mapDbToProduct(row: any) {
       try {
         frameModels = JSON.parse(match[1]);
       } catch {}
-      desc = desc.replace(/<!--frame_models:.*?-->\s*/, "");
     }
   }
+  desc = desc.replace(/<!--frame_models:.*?-->\s*/g, "");
 
   let estDelivery = row.estimated_delivery_days;
   if (!estDelivery && desc.includes("<!--delivery_days:")) {
     const match = desc.match(/<!--delivery_days:(.*?)-->/);
     if (match) {
       estDelivery = match[1];
-      desc = desc.replace(/<!--delivery_days:.*?-->\s*/, "");
     }
   }
+  desc = desc.replace(/<!--delivery_days:.*?-->\s*/g, "");
 
   let delFee = row.delivery_fee;
   if ((delFee === undefined || delFee === null) && desc.includes("<!--delivery_fee:")) {
     const match = desc.match(/<!--delivery_fee:(.*?)-->/);
     if (match) {
       delFee = Number(match[1]) || 0;
-      desc = desc.replace(/<!--delivery_fee:.*?-->\s*/, "");
     }
   }
+  desc = desc.replace(/<!--delivery_fee:.*?-->\s*/g, "");
 
   let isReadyStock = Boolean(row.is_ready_stock);
   if (desc.includes("<!--ready_stock:true-->")) {
     isReadyStock = true;
-    desc = desc.replace(/<!--ready_stock:true-->\s*/, "");
   } else if (desc.includes("<!--ready_stock:false-->")) {
     isReadyStock = false;
-    desc = desc.replace(/<!--ready_stock:false-->\s*/, "");
   }
+  desc = desc.replace(/<!--ready_stock:.*?-->\s*/g, "");
 
   let delMinDays = typeof row.delivery_min_days === "number" ? row.delivery_min_days : undefined;
   let delMaxDays = typeof row.delivery_max_days === "number" ? row.delivery_max_days : undefined;
@@ -59,16 +58,16 @@ function mapDbToProduct(row: any) {
     const match = desc.match(/<!--delivery_min_days:(\d+)-->/);
     if (match) {
       delMinDays = parseInt(match[1], 10);
-      desc = desc.replace(/<!--delivery_min_days:.*?-->\s*/, "");
     }
   }
+  desc = desc.replace(/<!--delivery_min_days:.*?-->\s*/g, "");
   if (desc.includes("<!--delivery_max_days:")) {
     const match = desc.match(/<!--delivery_max_days:(\d+)-->/);
     if (match) {
       delMaxDays = parseInt(match[1], 10);
-      desc = desc.replace(/<!--delivery_max_days:.*?-->\s*/, "");
     }
   }
+  desc = desc.replace(/<!--delivery_max_days:.*?-->\s*/g, "");
 
   return {
     id: row.id,
@@ -78,10 +77,12 @@ function mapDbToProduct(row: any) {
     price: Number(row.price),
     originalPrice: row.original_price ? Number(row.original_price) : undefined,
     category: cat,
+    category_id: row.category_id || undefined,
     images: Array.isArray(row.images) ? row.images : [],
-    description: desc,
+    description: desc.trim(),
     stock: row.stock ?? 10,
     colors: Array.isArray(row.colors) ? row.colors : [],
+    materials: Array.isArray(row.materials) ? row.materials : Array.isArray(row.colors) ? row.colors : [],
     sizes: Array.isArray(row.sizes) ? row.sizes : [],
     frame_models: frameModels,
     frameModels,
@@ -181,10 +182,12 @@ export async function POST(request: NextRequest) {
       price,
       originalPrice,
       category,
+      category_id,
       images = [],
       description = "",
       stock = 10,
       colors = [],
+      materials = [],
       sizes = [],
       frame_models = [],
       frameModels = [],
@@ -205,9 +208,11 @@ export async function POST(request: NextRequest) {
     const effectiveDeliveryDays = estimated_delivery_days || estimatedDeliveryDays || "5-7 business days";
     const effectiveDeliveryFee = Number(delivery_fee ?? deliveryFee ?? 0);
     const effectiveFrameModels = frame_models.length > 0 ? frame_models : frameModels;
+    const effectiveMaterials = materials.length > 0 ? materials : colors;
     const effectiveReadyStock = Boolean(is_ready_stock ?? isReadyStock ?? false);
     const effectiveMinDays = delivery_min_days !== undefined ? Number(delivery_min_days) : deliveryMinDays !== undefined ? Number(deliveryMinDays) : undefined;
     const effectiveMaxDays = delivery_max_days !== undefined ? Number(delivery_max_days) : deliveryMaxDays !== undefined ? Number(deliveryMaxDays) : undefined;
+    const parsedStock = Number.isFinite(Number(stock)) ? Math.max(0, Number(stock)) : 10;
 
     if (!name || typeof name !== "string" || !name.trim()) {
       return NextResponse.json({ error: "Product name is required" }, { status: 400 });
@@ -219,46 +224,70 @@ export async function POST(request: NextRequest) {
     }
 
     const id = body.id || `god-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-    const slug =
+    let slug =
       body.slug ||
       name
         .toLowerCase()
+        .trim()
         .replace(/[^a-z0-9]+/g, "-")
         .replace(/(^-|-$)/g, "");
+    if (!slug) slug = id;
 
-    // Prepare tags for fallback
-    let tags = "";
-    tags += `<!--ready_stock:${effectiveReadyStock ? "true" : "false"}-->\n`;
-    if (effectiveMinDays !== undefined) tags += `<!--delivery_min_days:${effectiveMinDays}-->\n`;
-    if (effectiveMaxDays !== undefined) tags += `<!--delivery_max_days:${effectiveMaxDays}-->\n`;
+    // Ensure unique slug to avoid unique constraint collision on same-named products
+    const { data: existingSlug } = await supabaseQuery<any[]>("products", {
+      query: `slug=eq.${encodeURIComponent(slug)}&select=id&limit=1`,
+      useServiceRole: true,
+    });
+    if (existingSlug && existingSlug.length > 0) {
+      slug = `${slug}-${Date.now().toString(36).slice(-4)}`;
+    }
 
-    const dbPayload: any = {
+    // Prepare clean embedded tags
+    const cleanDesc = String(description || "")
+      .replace(/<!--ready_stock:.*?-->\s*/g, "")
+      .replace(/<!--delivery_min_days:.*?-->\s*/g, "")
+      .replace(/<!--delivery_max_days:.*?-->\s*/g, "")
+      .replace(/<!--delivery_days:.*?-->\s*/g, "")
+      .replace(/<!--delivery_fee:.*?-->\s*/g, "")
+      .trim();
+
+    let tags = `<!--ready_stock:${effectiveReadyStock ? "true" : "false"}-->\n`;
+    if (effectiveDeliveryDays) tags += `<!--delivery_days:${effectiveDeliveryDays}-->\n`;
+    if (effectiveDeliveryFee !== undefined) tags += `<!--delivery_fee:${effectiveDeliveryFee}-->\n`;
+    if (effectiveMinDays !== undefined && Number.isFinite(effectiveMinDays)) {
+      tags += `<!--delivery_min_days:${effectiveMinDays}-->\n`;
+    }
+    if (effectiveMaxDays !== undefined && Number.isFinite(effectiveMaxDays)) {
+      tags += `<!--delivery_max_days:${effectiveMaxDays}-->\n`;
+    }
+
+    const basePayload: any = {
       id,
       name: name.trim(),
       slug,
       brand: brand.trim() || "Frames of Divine",
       price: numPrice,
       original_price: originalPrice ? Number(originalPrice) : null,
-      category,
+      category: category || "Deity Paintings",
+      category_id: category_id || null,
       images: Array.isArray(images) ? images : [],
-      description: `${tags}${description.trim()}`,
-      stock: Number(stock) || 10,
+      description: `${tags}${cleanDesc}`,
+      stock: parsedStock,
       colors: Array.isArray(colors) ? colors : [],
+      materials: Array.isArray(effectiveMaterials) ? effectiveMaterials : [],
       sizes: Array.isArray(sizes) ? sizes : [],
       frame_models: Array.isArray(effectiveFrameModels) ? effectiveFrameModels : [],
-      frame_model: effectiveFrameModels[0]?.label || undefined,
-      estimated_delivery_days: effectiveDeliveryDays,
-      delivery_fee: effectiveDeliveryFee,
-      is_ready_stock: effectiveReadyStock,
+      frame_model: effectiveFrameModels[0]?.label || null,
       is_new: Boolean(isNew),
       is_trending: Boolean(isTrending),
       created_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
     };
 
+    let activePayload = { ...basePayload };
     let { data, error } = await supabaseQuery<any[]>("products", {
       method: "POST",
-      body: dbPayload,
+      body: activePayload,
       useServiceRole: true,
     });
 
@@ -267,65 +296,53 @@ export async function POST(request: NextRequest) {
       typeof error === "string" &&
       (error.includes("frame_models") ||
         error.includes("frame_model") ||
-        error.includes("estimated_delivery_days") ||
-        error.includes("delivery_fee") ||
-        error.includes("is_ready_stock") ||
-        error.includes("delivery_min_days") ||
-        error.includes("delivery_max_days"))
+        error.includes("materials") ||
+        error.includes("category_id"))
     ) {
-      console.warn("Columns not yet added in Supabase. Falling back to embedded description tags...");
-      const fallbackPayload = { ...dbPayload };
+      console.warn("Some extended columns missing in Supabase. Retrying with core columns...");
+      const fallbackPayload = { ...activePayload };
       delete fallbackPayload.frame_models;
       delete fallbackPayload.frame_model;
-      delete fallbackPayload.estimated_delivery_days;
-      delete fallbackPayload.delivery_fee;
-      delete fallbackPayload.is_ready_stock;
-      delete fallbackPayload.delivery_min_days;
-      delete fallbackPayload.delivery_max_days;
-
-      let extraTags = tags;
+      delete fallbackPayload.materials;
+      delete fallbackPayload.category_id;
       if (effectiveFrameModels && effectiveFrameModels.length > 0) {
-        extraTags += `<!--frame_models:${JSON.stringify(effectiveFrameModels)}-->\n`;
+        fallbackPayload.description = `<!--frame_models:${JSON.stringify(effectiveFrameModels)}-->\n${fallbackPayload.description}`;
       }
-      if (effectiveDeliveryDays) {
-        extraTags += `<!--delivery_days:${effectiveDeliveryDays}-->\n`;
-      }
-      if (effectiveDeliveryFee !== undefined) {
-        extraTags += `<!--delivery_fee:${effectiveDeliveryFee}-->\n`;
-      }
-      fallbackPayload.description = `${extraTags}${description.trim()}`;
+      activePayload = fallbackPayload;
       const retryRes = await supabaseQuery<any[]>("products", {
         method: "POST",
-        body: fallbackPayload,
+        body: activePayload,
         useServiceRole: true,
       });
       data = retryRes.data;
       error = retryRes.error;
     }
 
-    if (error) {
-      if (typeof error === "string" && error.includes("products_category_check")) {
-        console.warn("Retrying insert with Deity Paintings category fallback and embedded category tag...");
-        const retryPayload = {
-          ...dbPayload,
-          category: "Deity Paintings",
-          description: `<!--category:${category}-->\n${dbPayload.description || ""}`,
-        };
-        const retryRes = await supabaseQuery<any[]>("products", {
-          method: "POST",
-          body: retryPayload,
-          useServiceRole: true,
-        });
-        if (!retryRes.error) {
-          const created = retryRes.data?.[0] ? mapDbToProduct(retryRes.data[0]) : mapDbToProduct(retryPayload);
-          return NextResponse.json({ success: true, product: created }, { status: 201 });
-        }
+    if (error && typeof error === "string" && error.includes("products_category_check")) {
+      console.warn("Retrying insert with Deity Paintings category fallback and embedded category tag...");
+      const retryPayload = {
+        ...activePayload,
+        category: "Deity Paintings",
+        description: `<!--category:${category || "Deity Paintings"}-->\n${activePayload.description || ""}`,
+      };
+      const retryRes = await supabaseQuery<any[]>("products", {
+        method: "POST",
+        body: retryPayload,
+        useServiceRole: true,
+      });
+      data = retryRes.data;
+      error = retryRes.error;
+      if (!error) {
+        activePayload = retryPayload;
       }
+    }
+
+    if (error) {
       console.error("Supabase insert product error:", error);
       return NextResponse.json({ error }, { status: 500 });
     }
 
-    const created = data?.[0] ? mapDbToProduct(data[0]) : mapDbToProduct(dbPayload);
+    const created = data?.[0] ? mapDbToProduct(data[0]) : mapDbToProduct(activePayload);
     return NextResponse.json({ success: true, product: created }, { status: 201 });
   } catch (err: any) {
     return NextResponse.json(

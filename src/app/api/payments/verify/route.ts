@@ -121,28 +121,34 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // 9. Persist payment record into public.payment_records
-    await supabaseQuery("payment_records", {
-      method: "POST",
-      body: {
-        internal_order_id: internalId || serverOrderId,
-        razorpay_order_id: serverOrderId,
-        razorpay_payment_id,
-        amount: Number(payment.amount) / 100,
-        currency: payment.currency,
-        status: "captured",
-        payment_method: payment.method || "online",
-        captured_at: new Date().toISOString(),
-        raw_response: {
-          id: payment.id,
-          method: payment.method,
-          bank: payment.bank,
-          wallet: payment.wallet,
-          vpa: payment.vpa,
-        },
-      },
+    // 9. Persist payment record into public.payment_records (idempotent by razorpay_payment_id)
+    const { data: existingPayRec } = await supabaseQuery<any[]>("payment_records", {
+      query: `razorpay_payment_id=eq.${encodeURIComponent(razorpay_payment_id)}&select=id&limit=1`,
       useServiceRole: true,
     });
+    if (!existingPayRec || existingPayRec.length === 0) {
+      await supabaseQuery("payment_records", {
+        method: "POST",
+        body: {
+          internal_order_id: internalId || serverOrderId,
+          razorpay_order_id: serverOrderId,
+          razorpay_payment_id,
+          amount: Number(payment.amount) / 100,
+          currency: payment.currency,
+          status: "captured",
+          payment_method: payment.method || "online",
+          captured_at: new Date().toISOString(),
+          raw_response: {
+            id: payment.id,
+            method: payment.method,
+            bank: payment.bank,
+            wallet: payment.wallet,
+            vpa: payment.vpa,
+          },
+        },
+        useServiceRole: true,
+      });
+    }
 
     // 10. Update internal order to confirmed & paid
     if (internalId) {

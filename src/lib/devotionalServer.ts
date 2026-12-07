@@ -15,14 +15,22 @@ export type DevotionalCategory = {
 };
 
 function extractCategoryAndDescription(row: any): { category: string; description: string } {
-  let cat = row.category_id || row.category || "Deity Paintings";
+  let cat = row.category || "Deity Paintings";
   let desc = row.description || "";
   if (desc) {
     const match = desc.match(/<!--category:(.*?)-->/);
     if (match) {
       cat = match[1];
-      desc = desc.replace(/<!--category:.*?-->\s*/, "");
     }
+    desc = desc
+      .replace(/<!--category:.*?-->\s*/g, "")
+      .replace(/<!--frame_models:.*?-->\s*/g, "")
+      .replace(/<!--delivery_days:.*?-->\s*/g, "")
+      .replace(/<!--delivery_fee:.*?-->\s*/g, "")
+      .replace(/<!--ready_stock:.*?-->\s*/g, "")
+      .replace(/<!--delivery_min_days:.*?-->\s*/g, "")
+      .replace(/<!--delivery_max_days:.*?-->\s*/g, "")
+      .trim();
   }
   return { category: cat, description: desc };
 }

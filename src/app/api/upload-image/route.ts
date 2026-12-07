@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { writeFile } from "fs/promises";
+import { mkdir, writeFile } from "fs/promises";
 import path from "path";
 import crypto from "crypto";
 
@@ -30,6 +30,7 @@ export async function POST(req: NextRequest) {
     const filename = `devotional-${Date.now()}-${crypto.randomBytes(4).toString("hex")}${cleanExt}`;
 
     const uploadDir = path.join(process.cwd(), "public", "uploads");
+    await mkdir(uploadDir, { recursive: true });
     const filepath = path.join(uploadDir, filename);
 
     await writeFile(filepath, buffer);
