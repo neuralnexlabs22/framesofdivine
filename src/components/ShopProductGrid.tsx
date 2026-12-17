@@ -20,19 +20,49 @@ function slugifyCategory(cat: string): string {
     .replace(/^-+|-+$/g, "");
 }
 
-function isCategoryMatch(productCategory: string, selectedSlug: string): boolean {
+function isCategoryMatch(
+  product: DevotionalProduct,
+  selectedSlug: string,
+  combinedCategories: { slug: string; name: string }[]
+): boolean {
   if (!selectedSlug || selectedSlug === "all") return true;
 
   const targetSlug = slugifyCategory(selectedSlug);
-  const prodCat = (productCategory || "").toLowerCase().trim();
+  const rawTargetLower = selectedSlug.toLowerCase().trim();
+  const prodCat = (product.category || "").toLowerCase().trim();
   const prodCatSlug = slugifyCategory(prodCat);
+  const prodCatId = (product.category_id || "").toLowerCase().trim();
+  const prodCatIdSlug = slugifyCategory(prodCatId);
 
-  // Exact match by name or by normalized slug
-  if (prodCatSlug === targetSlug || prodCat === selectedSlug.toLowerCase().trim()) {
+  // 1. Direct match by category_id, name, or normalized slug
+  if (
+    prodCatSlug === targetSlug ||
+    prodCat === rawTargetLower ||
+    (prodCatId && (prodCatId === rawTargetLower || prodCatIdSlug === targetSlug))
+  ) {
     return true;
   }
 
-  // Standard preset category aliases (only for standard 4 categories)
+  // 2. Match via combined categories (slug -> name lookup for renamed/custom categories)
+  const matchedCat = combinedCategories.find(
+    (c) =>
+      c.slug.toLowerCase().trim() === rawTargetLower ||
+      slugifyCategory(c.slug) === targetSlug ||
+      c.name.toLowerCase().trim() === rawTargetLower
+  );
+  if (matchedCat) {
+    const catNameLower = matchedCat.name.toLowerCase().trim();
+    const catNameSlug = slugifyCategory(catNameLower);
+    if (
+      prodCat === catNameLower ||
+      prodCatSlug === catNameSlug ||
+      prodCatId === matchedCat.slug.toLowerCase().trim()
+    ) {
+      return true;
+    }
+  }
+
+  // 3. Standard preset category aliases (legacy names)
   if (targetSlug === "deity-prints" && prodCatSlug.includes("deity")) return true;
   if (targetSlug === "temple-prints" && prodCatSlug.includes("temple")) return true;
   if (targetSlug === "sculpture-prints" && prodCatSlug.includes("sculpture")) return true;
@@ -76,6 +106,7 @@ export default function ShopProductGrid({ initialProducts, categories }: ShopPro
         slug,
         name: p.name,
         category: p.category,
+        category_id: p.category_id,
         price: p.price,
         originalPrice: p.originalPrice || Math.round(p.price * 1.35),
         description: p.description,
@@ -108,7 +139,7 @@ export default function ShopProductGrid({ initialProducts, categories }: ShopPro
         if (selectedCategory === "ready-stock") {
           matchesCategory = Boolean(product.is_ready_stock) && (product.stock ?? 10) > 0;
         } else {
-          matchesCategory = isCategoryMatch(product.category, selectedCategory);
+          matchesCategory = isCategoryMatch(product, selectedCategory, combinedCategories);
         }
 
         const query = search.trim().toLowerCase();
@@ -127,7 +158,7 @@ export default function ShopProductGrid({ initialProducts, categories }: ShopPro
         if (sortBy === "name") return a.name.localeCompare(b.name);
         return 0; // featured/original order
       });
-  }, [effectiveProducts, search, selectedCategory, sortBy]);
+  }, [effectiveProducts, combinedCategories, search, selectedCategory, sortBy]);
 
   return (
     <div className="space-y-8">

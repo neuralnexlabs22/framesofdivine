@@ -11,6 +11,7 @@ import DevotionalProductCard from "@/components/DevotionalProductCard";
 import TestimonialCarousel from "@/components/TestimonialCarousel";
 import { useHomepageContent } from "@/context/HomepageContentContext";
 import { useProducts } from "@/context/ProductContext";
+import { useCatalog } from "@/context/CatalogContext";
 
 const reveal = {
   hidden: { opacity: 0, y: 30 },
@@ -34,6 +35,18 @@ export default function HomePage() {
     | undefined;
 
   const { products: liveProducts, loaded } = useProducts();
+  const { categories: liveCategories } = useCatalog();
+  const displayCategories =
+    liveCategories && liveCategories.length > 0
+      ? liveCategories
+          .filter((c) => c.is_active !== false)
+          .map((c) => ({
+            slug: c.slug,
+            name: c.name,
+            description: c.description || `Sacred devotional paintings and artwork for ${c.name}.`,
+            image: c.image || devotionalAssets.deityMontage.src,
+          }))
+      : devotionalCategories;
   const displayProducts = loaded
     ? liveProducts.map((p) => ({
         id: p.id,
@@ -127,7 +140,7 @@ export default function HomePage() {
             </Link>
           </div>
           <div className="grid gap-5 grid-cols-2 lg:grid-cols-4">
-            {devotionalCategories.map((category) => (
+            {displayCategories.map((category) => (
               <Link
                 key={category.slug}
                 href={`/shop/${category.slug}`}

@@ -10,6 +10,7 @@ export type DevotionalProduct = {
   slug: string;
   name: string;
   category: string;
+  category_id?: string;
   price: number;
   originalPrice?: number;
   description: string;

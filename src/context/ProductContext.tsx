@@ -27,6 +27,7 @@ export interface Product {
   price: number;
   originalPrice?: number;
   category: "Deity Paintings" | "Temple Paintings" | "Sculpture Paintings" | "Premium Sets" | string;
+  category_id?: string;
   images: string[];
   description: string;
   sizes: any[];

@@ -102,6 +102,7 @@ function mapRowToDevotionalProduct(row: any): DevotionalProduct {
     slug,
     name: row.name,
     category,
+    category_id: row.category_id || undefined,
     price: Number(row.price) || 1,
     originalPrice: row.original_price
       ? Number(row.original_price)
@@ -155,8 +156,8 @@ export async function getDevotionalProductAsync(
 export async function getDevotionalCategoriesAsync(): Promise<
   DevotionalCategory[]
 > {
-  const result: DevotionalCategory[] = [...devotionalCategories];
-  const seenSlugs = new Set(result.map((c) => c.slug.toLowerCase()));
+  const result: DevotionalCategory[] = [];
+  const seenSlugs = new Set<string>();
 
   try {
     const { data } = await supabaseQuery<any[]>("categories", {
@@ -184,6 +185,12 @@ export async function getDevotionalCategoriesAsync(): Promise<
     console.warn("Error querying dynamic categories from Supabase:", err);
   }
 
+  for (const preset of devotionalCategories) {
+    if (!seenSlugs.has(preset.slug.toLowerCase())) {
+      result.push(preset);
+    }
+  }
+
   return result;
 }
 
@@ -195,19 +202,49 @@ function slugifyCategory(cat: string): string {
     .replace(/^-+|-+$/g, "");
 }
 
-function isCategoryMatch(productCategory: string, selectedSlug: string): boolean {
+function isCategoryMatch(
+  product: DevotionalProduct,
+  selectedSlug: string,
+  categories: DevotionalCategory[]
+): boolean {
   if (!selectedSlug || selectedSlug === "all") return true;
 
   const targetSlug = slugifyCategory(selectedSlug);
-  const prodCat = (productCategory || "").toLowerCase().trim();
+  const rawTargetLower = selectedSlug.toLowerCase().trim();
+  const prodCat = (product.category || "").toLowerCase().trim();
   const prodCatSlug = slugifyCategory(prodCat);
+  const prodCatId = (product.category_id || "").toLowerCase().trim();
+  const prodCatIdSlug = slugifyCategory(prodCatId);
 
-  // Exact match by name or by normalized slug
-  if (prodCatSlug === targetSlug || prodCat === selectedSlug.toLowerCase().trim()) {
+  // 1. Direct match by category_id, category name, or slug
+  if (
+    prodCatSlug === targetSlug ||
+    prodCat === rawTargetLower ||
+    (prodCatId && (prodCatId === rawTargetLower || prodCatIdSlug === targetSlug))
+  ) {
     return true;
   }
 
-  // Standard preset category aliases (only for standard 4 categories)
+  // 2. Match via live Supabase categories (e.g. slug '2-d-paintings' -> name 'Panel Paintings')
+  const matchedCat = categories.find(
+    (c) =>
+      c.slug.toLowerCase().trim() === rawTargetLower ||
+      slugifyCategory(c.slug) === targetSlug ||
+      c.name.toLowerCase().trim() === rawTargetLower
+  );
+  if (matchedCat) {
+    const catNameLower = matchedCat.name.toLowerCase().trim();
+    const catNameSlug = slugifyCategory(catNameLower);
+    if (
+      prodCat === catNameLower ||
+      prodCatSlug === catNameSlug ||
+      prodCatId === matchedCat.slug.toLowerCase().trim()
+    ) {
+      return true;
+    }
+  }
+
+  // 3. Standard preset category aliases (only for legacy names)
   if (targetSlug === "deity-prints" && prodCatSlug.includes("deity")) return true;
   if (targetSlug === "temple-prints" && prodCatSlug.includes("temple")) return true;
   if (targetSlug === "sculpture-prints" && prodCatSlug.includes("sculpture")) return true;
@@ -252,7 +289,8 @@ export async function getDevotionalProductsAsync(
     );
   }
 
+  const categories = await getDevotionalCategoriesAsync();
   return allProducts.filter((product) =>
-    isCategoryMatch(product.category, categorySlug)
+    isCategoryMatch(product, categorySlug, categories)
   );
 }

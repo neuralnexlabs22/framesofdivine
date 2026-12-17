@@ -45,7 +45,7 @@ export default async function CategoryShopPage(
         </Link>
         <p className="eyebrow text-[#c9a227] font-bold">{categoryData.name}</p>
         <h1 className="section-title max-w-5xl text-black-deep">
-          {categoryData.description}
+          {categoryData.description || `${categoryData.name} — Handcrafted Tanjore & Devotional Artwork`}
         </h1>
       </section>
       <section className="mx-auto max-w-7xl px-4 pb-24 md:px-8">
