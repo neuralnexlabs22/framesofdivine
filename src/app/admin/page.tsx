@@ -21,6 +21,9 @@ import {
   Users,
   ShoppingBag,
   Sliders,
+  Trash2,
+  Edit2,
+  ArrowRight,
 } from "lucide-react";
 import { useProducts } from "@/context/ProductContext";
 import { useCatalog } from "@/context/CatalogContext";
@@ -47,8 +50,20 @@ const categoryIconBySlug: Record<string, React.ComponentType<{ className?: strin
 };
 
 export default function AdminDashboard() {
-  const { products, loaded } = useProducts();
+  const { products, loaded, deleteProduct } = useProducts();
   const { categories: catalogCategories, brands: catalogBrands } = useCatalog();
+  const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  const handleDeleteProduct = async (id: string) => {
+    setDeletingId(id);
+    try {
+      await deleteProduct(id);
+      setDeleteConfirm(null);
+    } finally {
+      setDeletingId(null);
+    }
+  };
 
   const [stats, setStats] = useState({
     couponsCount: 0,
@@ -431,48 +446,99 @@ export default function AdminDashboard() {
         </Link>
       </div>
 
-      {/* Recent Products */}
+      {/* Devotional Prints */}
       <div>
-        <h2 className="text-lg font-bold mb-4 text-white">Recent Devotional Prints</h2>
+        <div className="flex items-center justify-between gap-3 mb-4">
+          <h2 className="text-lg font-bold text-white">Recent Devotional Prints</h2>
+          <Link
+            href="/admin/products"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#c9a227] hover:underline"
+          >
+            Manage All ({products.length})
+            <ArrowRight className="w-3.5 h-3.5" />
+          </Link>
+        </div>
         {recentProducts.length === 0 ? (
           <p className="text-zinc-500 text-sm">No products yet.</p>
         ) : (
           <div className="bg-[#070707] border border-white/5 rounded-2xl overflow-hidden">
             {recentProducts.map((product, i) => (
-              <Link
+              <div
                 key={product.id}
-                href={`/admin/products/edit/${product.id}`}
                 className={`flex items-center gap-4 p-4 hover:bg-white/[0.02] transition-colors ${
                   i < recentProducts.length - 1
                     ? "border-b border-white/5"
                     : ""
                 }`}
               >
-                <div className="w-12 h-12 rounded-xl bg-zinc-900 overflow-hidden flex-shrink-0">
-                  {product.images[0] ? (
-                    <img
-                      src={product.images[0]}
-                      alt={product.name}
-                      className="w-full h-full object-cover"
-                    />
-                  ) : (
-                    <div className="w-full h-full flex items-center justify-center text-zinc-600">
-                      <Package className="w-5 h-5" />
-                    </div>
-                  )}
-                </div>
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-semibold text-white truncate">
-                    {product.name}
-                  </p>
-                  <p className="text-xs text-zinc-300 font-medium">
-                    {product.category} · {product.brand}
-                  </p>
-                </div>
-                <span className="text-sm font-bold text-[#c9a227]">
+                <Link
+                  href={`/admin/products/edit/${product.id}`}
+                  className="flex items-center gap-4 flex-1 min-w-0 group"
+                >
+                  <div className="w-12 h-12 rounded-xl bg-zinc-900 overflow-hidden flex-shrink-0">
+                    {product.images[0] ? (
+                      <img
+                        src={product.images[0]}
+                        alt={product.name}
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <div className="w-full h-full flex items-center justify-center text-zinc-600">
+                        <Package className="w-5 h-5" />
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm font-semibold text-white truncate group-hover:text-[#c9a227] transition-colors">
+                      {product.name}
+                    </p>
+                    <p className="text-xs text-zinc-300 font-medium truncate">
+                      {product.category} · {product.brand}
+                    </p>
+                  </div>
+                </Link>
+                <span className="text-sm font-bold text-[#c9a227] flex-shrink-0">
                   {currency.format(product.price)}
                 </span>
-              </Link>
+                <div className="flex items-center gap-2 flex-shrink-0">
+                  <Link
+                    href={`/admin/products/edit/${product.id}`}
+                    title="Edit Print"
+                    className="p-2 rounded-lg border border-white/10 text-zinc-300 hover:text-white hover:border-[#c9a227]/40 transition-colors"
+                  >
+                    <Edit2 className="w-4 h-4" />
+                  </Link>
+                  {deleteConfirm === product.id ? (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={deletingId === product.id}
+                        onClick={() => handleDeleteProduct(product.id)}
+                        className="px-2.5 py-1.5 rounded-lg bg-red-500 text-white text-xs font-bold hover:bg-red-600 disabled:opacity-50 transition-colors"
+                      >
+                        {deletingId === product.id ? "Deleting..." : "Confirm"}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={deletingId === product.id}
+                        onClick={() => setDeleteConfirm(null)}
+                        className="px-2 py-1.5 rounded-lg border border-white/10 text-zinc-300 text-xs font-semibold hover:text-white transition-colors"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      title="Delete Print"
+                      onClick={() => setDeleteConfirm(product.id)}
+                      className="p-2 rounded-lg border border-red-500/20 text-red-400 hover:bg-red-500/10 transition-colors"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+              </div>
             ))}
           </div>
         )}
