@@ -52,6 +52,8 @@ export default function CartDrawer() {
     couponSuccess,
     isCartOpen,
     closeCart,
+    isCheckoutOpen,
+    closeCheckout,
     removeItem,
     updateQuantity,
     applyCoupon,
@@ -86,6 +88,13 @@ export default function CartDrawer() {
   } | null>(null);
 
   const [deliverySettings, setDeliverySettings] = useState<DeliverySettings | null>(null);
+
+  useEffect(() => {
+    if (isCheckoutOpen) {
+      setPaymentMethod("razorpay");
+      setShowCheckoutModal(true);
+    }
+  }, [isCheckoutOpen]);
 
   useEffect(() => {
     fetch("/api/delivery-settings")
@@ -744,6 +753,7 @@ export default function CartDrawer() {
                   <button
                     onClick={() => {
                       setShowCheckoutModal(false);
+                      closeCheckout();
                       setOrderSuccess(null);
                       setConfirmedOrder(null);
                       closeCart();
@@ -771,7 +781,10 @@ export default function CartDrawer() {
                     </div>
                   </div>
                   <button
-                    onClick={() => setShowCheckoutModal(false)}
+                    onClick={() => {
+                      setShowCheckoutModal(false);
+                      closeCheckout();
+                    }}
                     className="p-2 text-zinc-400 hover:text-white"
                   >
                     <X className="h-5 w-5" />

@@ -54,6 +54,9 @@ interface CartContextType {
   isCartOpen: boolean;
   openCart: () => void;
   closeCart: () => void;
+  isCheckoutOpen: boolean;
+  openCheckout: () => void;
+  closeCheckout: () => void;
   addItem: (item: Omit<CartItem, "cartItemId" | "quantity"> & { quantity?: number }) => void;
   removeItem: (cartItemId: string) => void;
   updateQuantity: (cartItemId: string, quantity: number) => void;
@@ -71,6 +74,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const [couponError, setCouponError] = useState<string | null>(null);
   const [couponSuccess, setCouponSuccess] = useState<string | null>(null);
   const [isCartOpen, setIsCartOpen] = useState(false);
+  const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
   const [loaded, setLoaded] = useState(false);
 
   // Load cart from localStorage
@@ -128,7 +132,15 @@ export function CartProvider({ children }: { children: ReactNode }) {
   }, [subtotal, discountAmount]);
 
   const openCart = useCallback(() => setIsCartOpen(true), []);
-  const closeCart = useCallback(() => setIsCartOpen(false), []);
+  const closeCart = useCallback(() => {
+    setIsCartOpen(false);
+    setIsCheckoutOpen(false);
+  }, []);
+  const openCheckout = useCallback(() => {
+    setIsCartOpen(true);
+    setIsCheckoutOpen(true);
+  }, []);
+  const closeCheckout = useCallback(() => setIsCheckoutOpen(false), []);
 
   // Backend authoritative coupon validation
   const validateCouponWithBackend = useCallback(
@@ -272,6 +284,9 @@ export function CartProvider({ children }: { children: ReactNode }) {
       isCartOpen,
       openCart,
       closeCart,
+      isCheckoutOpen,
+      openCheckout,
+      closeCheckout,
       addItem,
       removeItem,
       updateQuantity,
@@ -291,6 +306,9 @@ export function CartProvider({ children }: { children: ReactNode }) {
       isCartOpen,
       openCart,
       closeCart,
+      isCheckoutOpen,
+      openCheckout,
+      closeCheckout,
       addItem,
       removeItem,
       updateQuantity,

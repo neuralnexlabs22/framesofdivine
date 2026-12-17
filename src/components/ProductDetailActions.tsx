@@ -2,7 +2,7 @@
 
 import { useState, useMemo, useEffect } from "react";
 import Link from "next/link";
-import { ShoppingBag, MessageSquare, Plus, Minus, Check, Sparkles, Sliders } from "lucide-react";
+import { ShoppingBag, MessageSquare, Plus, Minus, Check, Sparkles, Sliders, Zap } from "lucide-react";
 import { useCart } from "@/context/CartContext";
 import { useContactInfo } from "@/context/ContactInfoContext";
 import type { DevotionalProduct } from "@/data/devotionalProducts";
@@ -57,7 +57,7 @@ function parseOptionItem(item: any): OptionItem | null {
 }
 
 export default function ProductDetailActions({ product }: { product: DevotionalProduct }) {
-  const { addItem, openCart } = useCart();
+  const { addItem, openCheckout } = useCart();
   const { contactInfo } = useContactInfo();
   const whatsappNumber = contactInfo?.whatsapp_number || "9047044916";
 
@@ -183,7 +183,7 @@ export default function ProductDetailActions({ product }: { product: DevotionalP
     ? product.originalPrice + totalDelta
     : undefined;
 
-  const handleAddToCart = () => {
+  const buildCartPayload = () => {
     // Collect customization map
     const customMap: Record<string, string> = {};
     let chosenSize = activeSize.label;
@@ -207,7 +207,7 @@ export default function ProductDetailActions({ product }: { product: DevotionalP
       });
     }
 
-    addItem({
+    return {
       id: product.id,
       slug: product.slug,
       name: product.name,
@@ -220,9 +220,21 @@ export default function ProductDetailActions({ product }: { product: DevotionalP
       frameModel: chosenModel,
       customizations: customMap,
       quantity,
-    });
+      is_ready_stock: Boolean(product.is_ready_stock) && (product.stock ?? 10) > 0,
+      delivery_min_days: product.delivery_min_days,
+      delivery_max_days: product.delivery_max_days,
+    };
+  };
+
+  const handleAddToCart = () => {
+    addItem(buildCartPayload());
     setAdded(true);
     setTimeout(() => setAdded(false), 2000);
+  };
+
+  const handleBuyNow = () => {
+    addItem(buildCartPayload());
+    openCheckout();
   };
 
   const handleWhatsAppOrder = () => {
@@ -547,31 +559,42 @@ export default function ProductDetailActions({ product }: { product: DevotionalP
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
-          <button
-            type="button"
-            onClick={handleAddToCart}
-            className={`inline-flex items-center justify-center gap-2.5 px-6 py-4 text-xs font-bold uppercase tracking-[0.2em] transition-all ${
-              added
-                ? "bg-green-700 text-white"
-                : "bg-black-deep text-white hover:bg-black-deep/90 shadow-md"
-            }`}
-          >
-            {added ? (
-              <>
-                <Check className="h-4 w-4" /> Added to Cart
-              </>
-            ) : (
-              <>
-                <ShoppingBag className="h-4 w-4" /> Add to Cart
-              </>
-            )}
-          </button>
+        <div className="space-y-3 pt-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <button
+              type="button"
+              onClick={handleAddToCart}
+              className={`inline-flex items-center justify-center gap-2.5 px-6 py-4 text-xs font-bold uppercase tracking-[0.2em] transition-all ${
+                added
+                  ? "bg-green-700 text-white"
+                  : "bg-black-deep text-white hover:bg-black-deep/90 shadow-md"
+              }`}
+            >
+              {added ? (
+                <>
+                  <Check className="h-4 w-4" /> Added to Cart
+                </>
+              ) : (
+                <>
+                  <ShoppingBag className="h-4 w-4" /> Add to Cart
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleBuyNow}
+              className="inline-flex items-center justify-center gap-2.5 bg-[#c9a227] text-black px-6 py-4 text-xs font-black uppercase tracking-[0.2em] hover:brightness-110 transition-all shadow-md"
+            >
+              <Zap className="h-4 w-4" />
+              Buy Now
+            </button>
+          </div>
 
           <button
             type="button"
             onClick={handleWhatsAppOrder}
-            className="inline-flex items-center justify-center gap-2.5 border border-[#25D366] bg-[#25D366] px-6 py-4 text-xs font-bold uppercase tracking-[0.2em] text-white hover:brightness-105 transition-all shadow-md"
+            className="w-full inline-flex items-center justify-center gap-2.5 border border-[#25D366] bg-[#25D366] px-6 py-4 text-xs font-bold uppercase tracking-[0.2em] text-white hover:brightness-105 transition-all shadow-md"
           >
             <MessageSquare className="h-4 w-4" />
             WhatsApp Order
