@@ -39,11 +39,14 @@ function mapRowToDevotionalProduct(row: any): DevotionalProduct {
   const slug =
     row.slug ||
     (row.id.startsWith("prod-") ? row.id.replace("prod-", "") : row.id);
-  const images = Array.isArray(row.images)
+  const images = (Array.isArray(row.images)
     ? row.images
     : typeof row.images === "string"
     ? [row.images]
-    : [];
+    : []
+  )
+    .map((img: any) => (typeof img === "string" ? img.trim() : ""))
+    .filter(Boolean);
 
   const { category, description } = extractCategoryAndDescription(row);
 
@@ -107,6 +110,7 @@ function mapRowToDevotionalProduct(row: any): DevotionalProduct {
       description ||
       `Authentic 22KT gold Tanjore devotional artwork: ${row.name}`,
     image: images[0] || devotionalAssets.deityMontage.src,
+    images: images.length > 0 ? images : [devotionalAssets.deityMontage.src],
     imageAlt: row.name,
     badge: row.brand || category || "Tanjore Artwork",
     size: firstSize,
@@ -130,10 +134,7 @@ function mapRowToDevotionalProduct(row: any): DevotionalProduct {
 export async function getDevotionalProductAsync(
   slug: string
 ): Promise<DevotionalProduct | undefined> {
-  // 1. Check in static array first
-  const staticProduct = getDevotionalProduct(slug);
-
-  // 2. Query Supabase for dynamic products
+  // Query Supabase for products only
   try {
     const encoded = encodeURIComponent(slug);
     const { data } = await supabaseQuery<any[]>("products", {
@@ -148,7 +149,7 @@ export async function getDevotionalProductAsync(
     console.warn("Error querying dynamic product from Supabase:", err);
   }
 
-  return staticProduct;
+  return undefined;
 }
 
 export async function getDevotionalCategoriesAsync(): Promise<
@@ -220,13 +221,7 @@ export async function getDevotionalProductsAsync(
 ): Promise<DevotionalProduct[]> {
   const productMap = new Map<string, DevotionalProduct>();
 
-  // 1. Add static products
-  for (const p of devotionalProducts) {
-    productMap.set(p.id, p);
-    productMap.set(p.slug, p);
-  }
-
-  // 2. Fetch dynamic products from Supabase
+  // Fetch products strictly from Supabase
   try {
     const { data } = await supabaseQuery<any[]>("products", {
       query: "order=created_at.desc",

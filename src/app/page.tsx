@@ -6,7 +6,7 @@ import Link from "next/link";
 import { motion, useScroll, useTransform } from "framer-motion";
 import { ArrowRight, Sparkles } from "lucide-react";
 import { devotionalAssets } from "@/data/devotional";
-import { devotionalCategories, devotionalProducts } from "@/data/devotionalProducts";
+import { devotionalCategories } from "@/data/devotionalProducts";
 import DevotionalProductCard from "@/components/DevotionalProductCard";
 import TestimonialCarousel from "@/components/TestimonialCarousel";
 import { useHomepageContent } from "@/context/HomepageContentContext";
@@ -34,7 +34,7 @@ export default function HomePage() {
     | undefined;
 
   const { products: liveProducts, loaded } = useProducts();
-  const displayProducts = (loaded && liveProducts.length > 0)
+  const displayProducts = loaded
     ? liveProducts.map((p) => ({
         id: p.id,
         slug: p.slug || (p.id.startsWith("prod-") ? p.id.replace("prod-", "") : p.id),
@@ -44,8 +44,13 @@ export default function HomePage() {
         originalPrice: p.originalPrice || Math.round(p.price * 1.35),
         description: p.description,
         image: p.images?.[0] || "/assets/devotional/deity-gallery-montage.png",
+        images: p.images || [],
         imageAlt: p.name,
         badge: p.brand || p.category,
+        is_ready_stock: Boolean(p.is_ready_stock ?? p.isReadyStock),
+        stock: p.stock ?? 10,
+        delivery_min_days: p.delivery_min_days ?? p.deliveryMinDays,
+        delivery_max_days: p.delivery_max_days ?? p.deliveryMaxDays,
         size:
           Array.isArray(p.sizes) && p.sizes[0]
             ? typeof p.sizes[0] === "object" && p.sizes[0] !== null
@@ -53,7 +58,7 @@ export default function HomePage() {
               : String(p.sizes[0])
             : "22KT Gold Tanjore Painting",
       }))
-    : devotionalProducts;
+    : [];
 
   return (
     <div ref={containerRef} className="overflow-hidden bg-[#f4f0e8] text-black-deep">
@@ -169,18 +174,32 @@ export default function HomePage() {
             </Link>
           </div>
           
-          <div className="flex w-full gap-4 overflow-x-auto pb-8 snap-x snap-mandatory" style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}>
-            <style jsx>{`
-              div::-webkit-scrollbar {
-                display: none;
-              }
-            `}</style>
-            {displayProducts.slice(0, 8).map((product) => (
-              <div key={product.id} className="w-[260px] sm:w-[280px] md:w-[300px] shrink-0 snap-start flex flex-col items-stretch">
-                <DevotionalProductCard product={product} />
-              </div>
-            ))}
-          </div>
+          {displayProducts.length === 0 ? (
+            <div className="border border-black-deep/15 bg-white-pure p-12 text-center">
+              <Sparkles className="mx-auto mb-3 h-7 w-7 text-[#c9a227]" />
+              <h3 className="font-serif text-xl uppercase text-black-deep">
+                {loaded ? "Catalog Collection Being Curated" : "Loading Devotional Artworks..."}
+              </h3>
+              <p className="mt-2 text-xs text-black-charcoal/70 max-w-md mx-auto">
+                {loaded
+                  ? "New handcrafted 22KT Gold Tanjore paintings will appear here once published. You can also request a custom pooja room painting below."
+                  : "Fetching live artworks from the studio gallery."}
+              </p>
+            </div>
+          ) : (
+            <div className="flex w-full gap-4 overflow-x-auto pb-8 snap-x snap-mandatory" style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}>
+              <style jsx>{`
+                div::-webkit-scrollbar {
+                  display: none;
+                }
+              `}</style>
+              {displayProducts.slice(0, 8).map((product) => (
+                <div key={product.id} className="w-[260px] sm:w-[280px] md:w-[300px] shrink-0 snap-start flex flex-col items-stretch">
+                  <DevotionalProductCard product={product} />
+                </div>
+              ))}
+            </div>
+          )}
           
           <div className="mt-12 flex justify-center">
             <Link href="/shop" className="group inline-flex items-center gap-3 border border-[#c9a227] text-[#c9a227] px-8 py-4 text-xs font-bold uppercase tracking-[0.22em] transition-cinematic hover:bg-[#c9a227] hover:text-black-deep">

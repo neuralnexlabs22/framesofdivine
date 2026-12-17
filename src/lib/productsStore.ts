@@ -29,17 +29,11 @@ function isFashionProduct(product: Partial<Product>): boolean {
 }
 
 function buildDefaultProducts(): Product[] {
-  return defaultProducts
-    .map((product) => ({
-      ...product,
-      brand: product.brand || "Frames of Divine",
-      stock: product.stock ?? 15,
-    }))
-    .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base", numeric: true }));
+  return [];
 }
 
 function readProducts(): Product[] {
-  if (typeof window === "undefined") return buildDefaultProducts();
+  if (typeof window === "undefined") return [];
 
   try {
     // Clean up legacy storage key
@@ -49,21 +43,13 @@ function readProducts(): Product[] {
 
     const stored = window.localStorage.getItem(STORAGE_KEY);
     if (!stored) {
-      const defaults = buildDefaultProducts();
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(defaults));
-      return defaults;
+      return [];
     }
 
     const parsed: unknown = JSON.parse(stored);
     if (Array.isArray(parsed)) {
       // Purge any fashion products
       const sanitized = (parsed as Product[]).filter((p) => !isFashionProduct(p));
-      if (sanitized.length === 0) {
-        const defaults = buildDefaultProducts();
-        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(defaults));
-        return defaults;
-      }
-      // If we filtered out some fashion products, save the cleaned list
       if (sanitized.length !== parsed.length) {
         window.localStorage.setItem(STORAGE_KEY, JSON.stringify(sanitized));
       }
@@ -73,7 +59,7 @@ function readProducts(): Product[] {
     window.localStorage.removeItem(STORAGE_KEY);
   }
 
-  return buildDefaultProducts();
+  return [];
 }
 
 function saveProducts(products: Product[]): void {
@@ -96,7 +82,7 @@ export async function loadProducts(force = false): Promise<Product[]> {
       const res = await fetch("/api/products", { cache: "no-store" });
       if (res.ok) {
         const json = await res.json();
-        if (Array.isArray(json.products) && json.products.length > 0) {
+        if (Array.isArray(json.products)) {
           saveProducts(json.products);
           return json.products;
         }

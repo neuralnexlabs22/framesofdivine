@@ -120,48 +120,12 @@ export async function GET(request: NextRequest) {
     });
 
     if (error) {
-      console.warn("Supabase products query fallback:", error);
-      return NextResponse.json({ products: defaultProducts });
+      console.warn("Supabase products query error:", error);
+      return NextResponse.json({ products: [] });
     }
 
-    // If Supabase table is completely empty, automatically seed with default products
     if (!dbRows || dbRows.length === 0) {
-      console.log("Supabase products table empty. Seeding initial catalog...");
-      for (const p of defaultProducts) {
-        const seedPayload = {
-          id: p.id,
-          name: p.name,
-          slug: (p as any).slug || p.id,
-          brand: p.brand || "Frames of Divine",
-          price: p.price,
-          original_price: p.originalPrice || Math.round(p.price * 1.35),
-          category: p.category,
-          images: p.images || [],
-          description: p.description || "",
-          stock: p.stock ?? 10,
-          colors: p.colors || [],
-          sizes: p.sizes || ["15 x 18 in", "17 x 21 in", "20 x 24 in"],
-          is_new: Boolean(p.isNew),
-          is_trending: Boolean(p.isTrending),
-        };
-        await supabaseQuery("products", {
-          method: "POST",
-          body: seedPayload,
-          useServiceRole: true,
-        });
-      }
-
-      // Re-fetch seeded rows
-      const { data: seededRows } = await supabaseQuery<any[]>("products", {
-        query: "order=created_at.desc",
-        useServiceRole: true,
-      });
-
-      if (seededRows && seededRows.length > 0) {
-        return NextResponse.json({ products: seededRows.map(mapDbToProduct) });
-      }
-
-      return NextResponse.json({ products: defaultProducts });
+      return NextResponse.json({ products: [] });
     }
 
     return NextResponse.json({ products: dbRows.map(mapDbToProduct) });

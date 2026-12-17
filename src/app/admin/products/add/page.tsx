@@ -198,13 +198,16 @@ export default function AddProductPage() {
 
     try {
       const publicUrl = await uploadAdminImage(file);
-      const newUrls = [...imageUrls];
-      newUrls[index] = publicUrl;
-      setImageUrls(newUrls);
-
-      const newPreviews = [...imagePreviews];
-      newPreviews[index] = publicUrl;
-      setImagePreviews(newPreviews);
+      setImageUrls((prev) => {
+        const next = [...prev];
+        next[index] = publicUrl;
+        return next;
+      });
+      setImagePreviews((prev) => {
+        const next = [...prev];
+        next[index] = publicUrl;
+        return next;
+      });
 
       setMessage({ text: "✓ Image uploaded successfully", type: "success" });
     } catch (error) {
@@ -243,6 +246,10 @@ export default function AddProductPage() {
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setMessage({ text: "", type: "" });
+    if (uploadingImages.some(Boolean)) {
+      setMessage({ text: "Please wait for image uploads to finish before saving.", type: "error" });
+      return;
+    }
 
     const isCustomBrandSelected = formData.brandId === "__custom__";
     const resolvedBrandName = isCustomBrandSelected

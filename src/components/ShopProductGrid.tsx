@@ -62,48 +62,39 @@ export default function ShopProductGrid({ initialProducts, categories }: ShopPro
     return Array.from(map.entries()).map(([slug, name]) => ({ slug, name }));
   }, [categories, catalogCategories]);
 
-  // Merge initial products with live Supabase products
+  // Use live Supabase products once loaded; fallback to SSR initialProducts only during initial hydration
   const effectiveProducts: DevotionalProduct[] = useMemo(() => {
-    const map = new Map<string, DevotionalProduct>();
-
-    // 1. Initial/static products
-    (initialProducts || []).forEach((p) => {
-      map.set(p.slug, p);
-      map.set(p.id, p);
-    });
-
-    // 2. Live Supabase products
-    if (loaded && liveProducts.length > 0) {
-      liveProducts.forEach((p) => {
-        const slug = p.slug || (p.id.startsWith("prod-") ? p.id.replace("prod-", "") : p.id);
-        const mapped: DevotionalProduct = {
-          id: p.id,
-          slug,
-          name: p.name,
-          category: p.category,
-          price: p.price,
-          originalPrice: p.originalPrice || Math.round(p.price * 1.35),
-          description: p.description,
-          image: p.images?.[0] || "/assets/devotional/deity-gallery-montage.png",
-          imageAlt: p.name,
-          badge: p.brand || p.category,
-          size:
-            Array.isArray(p.sizes) && p.sizes[0]
-              ? typeof p.sizes[0] === "object" && p.sizes[0] !== null
-                ? (p.sizes[0] as any).label || "12 x 18 in / 22KT Gold Tanjore"
-                : String(p.sizes[0])
-              : "12 x 18 in / 22KT Gold Tanjore",
-          is_ready_stock: Boolean(p.is_ready_stock ?? p.isReadyStock),
-          stock: p.stock ?? 10,
-          delivery_min_days: p.delivery_min_days ?? p.deliveryMinDays,
-          delivery_max_days: p.delivery_max_days ?? p.deliveryMaxDays,
-        };
-        map.set(slug, mapped);
-        map.set(p.id, mapped);
-      });
+    if (!loaded) {
+      return initialProducts || [];
     }
 
-    return Array.from(new Set(map.values()));
+    return liveProducts.map((p) => {
+      const slug = p.slug || (p.id.startsWith("prod-") ? p.id.replace("prod-", "") : p.id);
+      const validImages = Array.isArray(p.images) ? p.images.filter(Boolean) : [];
+      return {
+        id: p.id,
+        slug,
+        name: p.name,
+        category: p.category,
+        price: p.price,
+        originalPrice: p.originalPrice || Math.round(p.price * 1.35),
+        description: p.description,
+        image: validImages[0] || "/assets/devotional/deity-gallery-montage.png",
+        images: validImages,
+        imageAlt: p.name,
+        badge: p.brand || p.category,
+        size:
+          Array.isArray(p.sizes) && p.sizes[0]
+            ? typeof p.sizes[0] === "object" && p.sizes[0] !== null
+              ? (p.sizes[0] as any).label || "12 x 18 in / 22KT Gold Tanjore"
+              : String(p.sizes[0])
+            : "12 x 18 in / 22KT Gold Tanjore",
+        is_ready_stock: Boolean(p.is_ready_stock ?? p.isReadyStock),
+        stock: p.stock ?? 10,
+        delivery_min_days: p.delivery_min_days ?? p.deliveryMinDays,
+        delivery_max_days: p.delivery_max_days ?? p.deliveryMaxDays,
+      };
+    });
   }, [liveProducts, loaded, initialProducts]);
 
   const readyStockCount = useMemo(() => {

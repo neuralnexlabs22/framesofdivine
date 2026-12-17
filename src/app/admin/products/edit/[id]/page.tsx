@@ -151,6 +151,7 @@ export default function EditProductPage({
   }, [catalogCategories, category]);
 
   useEffect(() => {
+    if (initialLoadDone.current) return;
     if (!productsLoaded || catalogLoading) return;
 
     const product = getProductById(id);
@@ -236,9 +237,11 @@ export default function EditProductPage({
 
   const updateImage = (index: number, value: string) => {
     const converted = convertGoogleDriveUrl(value);
-    const updated = [...images];
-    updated[index] = converted;
-    setImages(updated);
+    setImages((prev) => {
+      const updated = [...prev];
+      updated[index] = converted;
+      return updated;
+    });
   };
 
   const handleImageUpload = async (index: number, file: File) => {
@@ -337,6 +340,10 @@ export default function EditProductPage({
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setMessage(null);
+    if (uploadingImages.some(Boolean)) {
+      setMessage({ type: "error", text: "Please wait for the image upload to finish before saving." });
+      return;
+    }
     const validImages = images.map((i) => i.trim()).filter(Boolean);
     const normalizedPrice = normalizePrice(price);
 

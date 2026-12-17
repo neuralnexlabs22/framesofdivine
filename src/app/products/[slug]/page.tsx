@@ -1,4 +1,3 @@
-import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, CheckCircle2, Truck } from "lucide-react";
@@ -10,6 +9,7 @@ import {
 import { getDeliverySettingsAsync, resolveDeliveryEstimate } from "@/lib/deliverySettings";
 import ProductDetailActions from "@/components/ProductDetailActions";
 import DevotionalProductCard from "@/components/DevotionalProductCard";
+import ProductImageGallery from "@/components/ProductImageGallery";
 
 export const dynamic = "force-dynamic";
 export const dynamicParams = true;
@@ -46,29 +46,11 @@ export default async function ProductPage(props: PageProps<"/products/[slug]">) 
           >
             <ArrowLeft className="h-4 w-4" /> Shop
           </Link>
-          <div className="relative min-h-[680px] overflow-hidden border border-black-deep/15 bg-[#eae4d6]">
-            {product.cropPosition ? (
-              <div
-                className="absolute inset-0 bg-cover bg-no-repeat"
-                role="img"
-                aria-label={product.imageAlt}
-                style={{
-                  backgroundImage: `url(${product.image})`,
-                  backgroundPosition: product.cropPosition,
-                  backgroundSize: "400% 300%",
-                }}
-              />
-            ) : (
-              <Image
-                src={product.image}
-                alt={product.imageAlt}
-                fill
-                priority
-                sizes="(max-width: 768px) 100vw, 55vw"
-                className="object-cover"
-              />
-            )}
-          </div>
+          <ProductImageGallery
+            images={product.images && product.images.length > 0 ? product.images : [product.image]}
+            alt={product.imageAlt || product.name}
+            cropPosition={product.cropPosition}
+          />
         </div>
         <div className="sticky top-28 border border-black-deep/15 bg-[#f4f0e8] p-7">
           <div className="flex items-center justify-between gap-4 mb-3">
